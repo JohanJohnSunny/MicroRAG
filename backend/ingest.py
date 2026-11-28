@@ -125,3 +125,47 @@ def chunk_text(text: str, chunk_size: int = 500, overlap: int = 80) -> list[str]
         start = next_start
 
     return chunks
+
+def process_document(file_bytes: bytes,filename: str,chunk_size: int = 500,overlap: int = 80,) -> list[dict]:
+    """
+    Orchestrates the full Phase 1 pipeline:
+    load_document -> clean_text -> chunk_text -> attach metadata.
+    """
+    pages = load_document(file_bytes, filename)
+    all_chunks = []
+
+    for page in pages:
+        page_num = page["page_number"]
+        cleaned = clean_text(page["text"])
+        text_chunks = chunk_text(cleaned, chunk_size=chunk_size, overlap=overlap)
+
+        for idx, chunk in enumerate(text_chunks):
+            all_chunks.append({
+                "chunk_id": f"{filename}_p{page_num}_c{idx}",
+                "source_file": filename,
+                "page_number": page_num,
+                "text": chunk,
+                "char_count": len(chunk),
+            })
+
+    return all_chunks
+
+
+if __name__ == "__main__":
+    # Quick terminal test: put any .txt, .md, or .pdf file in data/ and update the filename below
+    sample_filename = "D:/Users/johan/Documents/Code/projects/MicroRAG/data/sample.pdf"
+    sample_path = os.path.join("data", sample_filename)
+
+    if not os.path.exists(sample_path):
+        print(f"Place a test file at '{sample_path}' and re-run.")
+    else:
+        with open(sample_path, "rb") as f:
+            raw_bytes = f.read()
+
+        result_chunks = process_document(raw_bytes, sample_filename, chunk_size=500, overlap=80)
+        print(f"Total chunks created: {len(result_chunks)}\n")
+
+        for c in result_chunks:
+            print(f"--- {c['chunk_id']} (Page {c['page_number']}, {c['char_count']} chars) ---")
+            print(c["text"])
+            print()
