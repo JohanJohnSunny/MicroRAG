@@ -67,3 +67,61 @@ def clean_text(raw_text: str) -> str:
     # 5. Collapse multiple consecutive spaces into one and trim ends
     text = re.sub(r" {2,}", " ", text)
     return text.strip()
+
+def chunk_text(text: str, chunk_size: int = 500, overlap: int = 80) -> list[str]:
+    """
+    Splits cleaned text into overlapping chunks using a sliding window.
+    Snaps chunk boundaries to the nearest sentence ending (or word boundary)
+    to avoid cutting ideas or words in half.
+    """
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than 0.")
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("overlap must be >= 0 and strictly less than chunk_size.")
+
+    if not text:
+        return []
+
+    chunks = []
+    start = 0
+    text_len = len(text)
+
+    while start < text_len:
+        end = start + chunk_size
+
+        # If we've reached or passed the end of the text, grab the remainder and stop
+        if end >= text_len:
+            chunk = text[start:].strip()
+            if chunk:
+                chunks.append(chunk)
+            break
+
+        # 1. Try to snap backward to a sentence boundary within the last 20% of the chunk
+        lookback_limit = start + int(chunk_size * 0.8)
+        best_split = -1
+
+        for sep in (". ", "? ", "! "):
+            pos = text.rfind(sep, lookback_limit, end)
+            if pos != -1:
+                # Include the punctuation mark itself in the current chunk
+                best_split = max(best_split, pos + 1)
+
+        if best_split != -1:
+            end = best_split
+        else:
+            # 2. Fallback: snap backward to the last space so we don't split a word in half
+            space_pos = text.rfind(" ", start, end)
+            if space_pos > start:
+                end = space_pos
+
+        chunk = text[start:end].strip()
+        if chunk:
+            chunks.append(chunk)
+
+        # Advance the window with overlap, ensuring forward progress
+        next_start = end - overlap
+        if next_start <= start:
+            next_start = end
+        start = next_start
+
+    return chunks
