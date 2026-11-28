@@ -1,0 +1,6 @@
+.env
+venv/
+.venv/
+__pychache__/
+data/
+index/
