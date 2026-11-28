@@ -22,3 +22,44 @@ def serve_home():
             detail="frontend/index.html not found. Create it in the next step."
         )
     return FileResponse(index_path)
+
+@app.post("/upload")
+async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(500),overlap: int = Form(80)):
+    """
+    Receives an uploaded .pdf, .txt, or .md file, runs the Phase 1 ingestion
+    pipeline, saves the chunks to index/chunks.json, and returns summary stats.
+    """
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Uploaded file must have a filename.")
+
+    file_bytes = await file.read()
+
+    try:
+        chunks = process_document(
+            file_bytes=file_bytes,
+            filename=file.filename,
+            chunk_size=chunk_size,
+            overlap=overlap,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    # Persist chunks to disk for inspection and for Phase 2 (Embeddings)
+    os.makedirs("index", exist_ok=True)
+    output_path = os.path.join("index", "chunks.json")
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(chunks, f, indent=2, ensure_ascii=False)
+
+    total_chunks = len(chunks)
+    avg_size = (
+        round(sum(c["char_count"] for c in chunks) / total_chunks, 1)
+        if total_chunks > 0
+        else 0.0
+    )
+
+    return {
+        "filename": file.filename,
+        "total_chunks": total_chunks,
+        "average_chunk_size": avg_size,
+        "chunks": chunks,
+    }
