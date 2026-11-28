@@ -1,6 +1,7 @@
 .env
 venv/
 .venv/
-__pychache__/
+__pycache__/
 data/
 index/
+/Mi
