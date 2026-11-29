@@ -1,35 +1,17 @@
-import json
 import os
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from backend.vector_store import VectorStore
 from backend.groq_client import GroqClient
 from backend.ingest import process_document
 
-app = FastAPI(title="Custom RAG Server",lifespan = lifespan)
-
-# Mount the frontend folder so the browser can load CSS and JS from /static/...
-os.makedirs("frontend", exist_ok=True)
-app.mount("/static", StaticFiles(directory="frontend"), name="static")
-
 store = VectorStore(index_dir="index")
 groq_client: GroqClient | None = None
 
-@app.get("/")
-def serve_home():
-    """Serves the main HTML page."""
-    index_path = os.path.join("frontend", "index.html")
-    if not os.path.exists(index_path):
-        raise HTTPException(
-            status_code=404,
-            detail="frontend/index.html not found. Create it in the next step."
-        )
-    return FileResponse(index_path)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -42,11 +24,35 @@ async def lifespan(app: FastAPI):
     groq_client = GroqClient()
     yield
 
+
+app = FastAPI(title="Custom RAG Server", lifespan=lifespan)
+
+# Mount the frontend folder so the browser can load CSS and JS from /static/...
+os.makedirs("frontend", exist_ok=True)
+app.mount("/static", StaticFiles(directory="frontend"), name="static")
+
+
+@app.get("/")
+def serve_home():
+    """Serves the main HTML page."""
+    index_path = os.path.join("frontend", "index.html")
+    if not os.path.exists(index_path):
+        raise HTTPException(
+            status_code=404,
+            detail="frontend/index.html not found. Create it in the next step.",
+        )
+    return FileResponse(index_path)
+
+
 @app.post("/upload")
-async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(500),overlap: int = Form(80)):
+async def upload_document(
+    file: UploadFile = File(...),
+    chunk_size: int = Form(500),
+    overlap: int = Form(80),
+):
     """
-    Receives an uploaded .pdf, .txt, or .md file, runs the Phase 1 ingestion
-    pipeline, saves the chunks to index/chunks.json, and returns summary stats.
+    Receives an uploaded .pdf, .txt, or .md file, chunks it, builds the
+    TF-IDF + Semantic vector index, persists everything to index/, and returns stats.
     """
     if not file.filename:
         raise HTTPException(status_code=400, detail="Uploaded file must have a filename.")
@@ -63,11 +69,8 @@ async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(50
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    # Persist chunks to disk for inspection and for Phase 2 (Embeddings)
-    os.makedirs("index", exist_ok=True)
-    output_path = os.path.join("index", "chunks.json")
-    with open(output_path, "w", encoding="utf-8") as f:
-        json.dump(chunks, f, indent=2, ensure_ascii=False)
+    store.build_index(chunks)
+    store.save()
 
     total_chunks = len(chunks)
     avg_size = (
@@ -75,9 +78,6 @@ async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(50
         if total_chunks > 0
         else 0.0
     )
-    
-    store.build_index(chunks)
-    store.save()
 
     return {
         "filename": file.filename,
@@ -86,9 +86,10 @@ async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(50
         "chunks": chunks,
     }
 
+
 class ChatRequest(BaseModel):
     query: str
-    mode: str = "hybrid"   # "tfidf", "semantic", or "hybrid"
+    mode: str = "hybrid"  # "tfidf", "semantic", or "hybrid"
     top_k: int = 3
     alpha: float = 0.6
 
@@ -117,4 +118,3 @@ def chat(req: ChatRequest):
         "mode": req.mode,
         "sources": retrieved_chunks,
     }
-
