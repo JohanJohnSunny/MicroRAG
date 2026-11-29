@@ -78,3 +78,42 @@ class VectorStore:
         self.tfidf_matrix = np.load(tfidf_path)
         self.semantic_matrix = np.load(sem_path)
         return True
+    def search(self,query: str,top_k: int = 3,mode: str = "hybrid",alpha: float = 0.6,) -> list[dict]:
+        """
+        Searches the index and returns the top_k most relevant chunks.
+        mode: "tfidf" | "semantic" | "hybrid"
+        alpha: weight for semantic score in hybrid mode (0.0 to 1.0)
+        """
+        if not self.chunks or self.tfidf_matrix is None or self.semantic_matrix is None:
+            raise RuntimeError("Index is empty. Upload a document or load an existing index first.")
+
+        if mode not in {"tfidf", "semantic", "hybrid"}:
+            raise ValueError("mode must be 'tfidf', 'semantic', or 'hybrid'.")
+
+        # Compute similarity scores using matrix-vector dot product (@)
+        if mode == "tfidf":
+            q_vec = self.tfidf.embed_query(query)
+            scores = self.tfidf_matrix @ q_vec
+
+        elif mode == "semantic":
+            q_vec = self.semantic.embed_query(query)
+            scores = self.semantic_matrix @ q_vec
+
+        else:  # hybrid
+            tfidf_scores = self.tfidf_matrix @ self.tfidf.embed_query(query)
+            sem_scores = self.semantic_matrix @ self.semantic.embed_query(query)
+            scores = (alpha * sem_scores) + ((1.0 - alpha) * tfidf_scores)
+
+        # Clamp top_k so it never exceeds the total number of chunks
+        k = min(top_k, len(self.chunks))
+
+        # argsort() sorts ascending; [::-1] reverses to descending; [:k] takes top k
+        top_indices = np.argsort(scores)[::-1][:k]
+
+        results = []
+        for idx in top_indices:
+            chunk = dict(self.chunks[int(idx)])  # Copy so we don't mutate self.chunks
+            chunk["score"] = round(float(scores[int(idx)]), 4)
+            results.append(chunk)
+
+        return results
