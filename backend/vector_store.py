@@ -113,4 +113,113 @@ class VectorStore:
             return
 
         with paths["chunks"].open("w", encoding="utf-8") as f:
-            json.dump(self.
+            json.dump(self.chunks, f, indent=2, ensure_ascii=False)
+
+        self.tfidf.save(str(paths["vocab"]))
+        np.save(paths["tfidf"], self.tfidf_matrix)
+        np.save(paths["semantic"], self.semantic_matrix)
+
+    def load(self) -> bool:
+        """Reloads a previously saved index from disk."""
+        paths = self._paths
+        if not all(p.exists() for p in paths.values()):
+            return False
+
+        with paths["chunks"].open("r", encoding="utf-8") as f:
+            self.chunks = json.load(f)
+
+        # Backfill filename for any legacy single-document chunks.json
+        for c in self.chunks:
+            c.setdefault("filename", c.get("source", "legacy_document"))
+
+        self.tfidf = TFIDFEmbedder()
+        loaded_tfidf = self.tfidf.load(str(paths["vocab"]))
+        if loaded_tfidf is not None:
+            self.tfidf = loaded_tfidf
+
+        self.tfidf_matrix = np.load(paths["tfidf"])
+        self.semantic_matrix = np.load(paths["semantic"])
+        return True
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 3,
+        mode: str = "hybrid",
+        alpha: float = 0.6,
+        filename: str | None = None,
+    ) -> list[dict]:
+        """
+        Searches all documents (or one specific `filename`) and returns the top_k chunks.
+        """
+        if not self.chunks or self.tfidf_matrix is None or self.semantic_matrix is None:
+            raise RuntimeError("Index is empty. Upload a document first.")
+
+        mode = mode.lower()
+        if mode not in {"tfidf", "semantic", "hybrid"}:
+            raise ValueError("mode must be 'tfidf', 'semantic', or 'hybrid'.")
+
+        if filename and filename != "all":
+            valid_indices = [i for i, c in enumerate(self.chunks) if c.get("filename") == filename]
+            if not valid_indices:
+                raise ValueError(f"Document '{filename}' not found in index.")
+            tfidf_mat = self.tfidf_matrix[valid_indices]
+            sem_mat = self.semantic_matrix[valid_indices]
+        else:
+            valid_indices = list(range(len(self.chunks)))
+            tfidf_mat = self.tfidf_matrix
+            sem_mat = self.semantic_matrix
+
+        if mode == "tfidf":
+            scores = tfidf_mat @ self.tfidf.embed_query(query)
+        elif mode == "semantic":
+            scores = sem_mat @ self.semantic.embed_query(query)
+        else:
+            tfidf_scores = tfidf_mat @ self.tfidf.embed_query(query)
+            sem_scores = sem_mat @ self.semantic.embed_query(query)
+            scores = (alpha * sem_scores) + ((1.0 - alpha) * tfidf_scores)
+
+        k = min(top_k, len(valid_indices))
+        top_local_indices = np.argsort(scores)[::-1][:k]
+
+        results = []
+        for local_idx in top_local_indices:
+            global_idx = valid_indices[int(local_idx)]
+            chunk = dict(self.chunks[global_idx])
+            chunk["score"] = round(float(scores[int(local_idx)]), 4)
+            results.append(chunk)
+
+        return results
+
+
+if __name__ == "__main__":
+    chunks_path = Path("index") / "chunks.json"
+    if not chunks_path.exists():
+        print("Upload a document via the webpage first to generate index/chunks.json.")
+    else:
+        with chunks_path.open("r", encoding="utf-8") as f:
+            sample_chunks = json.load(f)
+
+        # Group existing chunks by filename so multi-doc add_document() can be tested
+        grouped: dict[str, list[dict]] = {}
+        for chunk in sample_chunks:
+            fname = chunk.get("filename", "sample_doc.txt")
+            grouped.setdefault(fname, []).append(chunk)
+
+        store = VectorStore(index_dir="index")
+        for fname, doc_chunks in grouped.items():
+            store.add_document(doc_chunks, filename=fname)
+        store.save()
+        print("Indexed documents:", store.list_documents(), "\n")
+
+        # Reload from disk to verify persistence
+        reloaded = VectorStore(index_dir="index")
+        assert reloaded.load(), "Failed to reload index from disk."
+
+        test_query = "chunking overlap"
+        for search_mode in ("tfidf", "semantic", "hybrid"):
+            hits = reloaded.search(test_query, top_k=2, mode=search_mode)
+            print(f"--- Mode: {search_mode.upper()} ---")
+            for h in hits:
+                print(f"  {h['chunk_id']} (score: {h['score']}) -> {h['text'][:80]}...")
+            print()
