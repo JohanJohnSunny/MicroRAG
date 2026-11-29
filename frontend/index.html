@@ -3,52 +3,91 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Custom RAG — Phase 1</title>
+  <title>MicroRAG — Custom RAG Engine</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
-  <header>
-    <h1>Custom RAG Engine</h1>
-    <p>Phase 1: Document Ingestion &amp; Chunk Inspector</p>
+  <header class="topbar">
+    <h1>MicroRAG</h1>
+    <span class="subtitle">Pure-NumPy Hybrid Search + Groq</span>
   </header>
 
-  <main class="container">
-    <!-- Left Column: Upload Controls -->
-    <section class="panel upload-panel">
-      <h2>Upload Document</h2>
+  <main class="layout">
+    <!-- LEFT PANEL: Upload & Chunk Inspector -->
+    <section class="panel left-panel">
+      <h2>1. Ingest Document</h2>
 
-      <form id="upload-form">
-        <div class="field">
-          <label for="file-input">Select File (.pdf, .txt, .md)</label>
-          <input type="file" id="file-input" accept=".pdf,.txt,.md" required />
+      <form id="upload-form" class="upload-form">
+        <input type="file" id="file-input" accept=".pdf,.txt,.md" required />
+
+        <div class="param-row">
+          <label>
+            Chunk Size
+            <input type="number" id="chunk-size" value="500" min="100" max="2000" />
+          </label>
+          <label>
+            Overlap
+            <input type="number" id="overlap" value="80" min="0" max="500" />
+          </label>
         </div>
 
-        <div class="row">
-          <div class="field">
-            <label for="chunk-size">Chunk Size (chars)</label>
-            <input type="number" id="chunk-size" value="500" min="50" max="5000" required />
-          </div>
-
-          <div class="field">
-            <label for="overlap">Overlap (chars)</label>
-            <input type="number" id="overlap" value="80" min="0" max="2000" required />
-          </div>
-        </div>
-
-        <button type="submit" id="upload-btn">Upload &amp; Process</button>
+        <button type="submit" id="upload-btn">Upload & Index</button>
       </form>
 
-      <div id="status" class="status hidden"></div>
+      <div id="upload-status" class="status-box hidden"></div>
+
+      <div class="chunks-header">
+        <h3>Chunk Inspector</h3>
+        <span id="chunk-stats" class="badge">No document uploaded</span>
+      </div>
+      <div id="chunk-list" class="chunk-list">
+        <p class="placeholder">Upload a file to inspect chunks here. If you already indexed a file earlier, you can chat immediately on the right.</p>
+      </div>
     </section>
 
-    <!-- Right Column: Chunk Inspector -->
-    <section class="panel inspector-panel">
-      <div class="inspector-header">
-        <h2>Chunk Inspector</h2>
-        <div id="summary" class="summary">No document uploaded yet.</div>
+    <!-- RIGHT PANEL: Chat Interface -->
+    <section class="panel right-panel">
+      <div class="chat-header">
+        <h2>2. Chat with Document</h2>
+
+        <div class="search-controls">
+          <label>
+            Mode
+            <select id="search-mode">
+              <option value="hybrid" selected>Hybrid</option>
+              <option value="semantic">Semantic</option>
+              <option value="tfidf">TF-IDF</option>
+            </select>
+          </label>
+
+          <label>
+            Top-K
+            <input type="number" id="top-k" value="3" min="1" max="10" />
+          </label>
+
+          <label id="alpha-wrapper">
+            Alpha: <span id="alpha-val">0.6</span>
+            <input type="range" id="alpha-slider" min="0" max="1" step="0.1" value="0.6" />
+          </label>
+        </div>
       </div>
 
-      <div id="chunks-container" class="chunks-container"></div>
+      <div id="chat-messages" class="chat-messages">
+        <div class="message bot">
+          <p>Ask a question about your indexed document. Switch between <strong>Hybrid</strong>, <strong>Semantic</strong>, and <strong>TF-IDF</strong> above to compare how retrieval changes the answer.</p>
+        </div>
+      </div>
+
+      <form id="chat-form" class="chat-input-row">
+        <input
+          type="text"
+          id="chat-input"
+          placeholder="Ask something about your document..."
+          autocomplete="off"
+          required
+        />
+        <button type="submit" id="send-btn">Send</button>
+      </form>
     </section>
   </main>
 
