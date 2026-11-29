@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MicroRAG — Custom RAG Engine</title>
+  <title>MicroRAG — Multi-Document RAG Engine</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
   <header class="topbar">
     <h1>MicroRAG</h1>
-    <span class="subtitle">Pure-NumPy Hybrid Search + Groq</span>
+    <span class="subtitle">Pure-NumPy Multi-Document Hybrid Search + Groq</span>
   </header>
 
   <main class="layout">
-    <!-- LEFT PANEL: Upload & Chunk Inspector -->
+    <!-- LEFT PANEL: Upload, Indexed Documents & Chunk Inspector -->
     <section class="panel left-panel">
       <h2>1. Ingest Document</h2>
 
@@ -36,21 +36,35 @@
 
       <div id="upload-status" class="status-box hidden"></div>
 
+      <div class="docs-section">
+        <h3>Indexed Documents</h3>
+        <ul id="doc-list" class="doc-list">
+          <li class="placeholder">No documents indexed yet.</li>
+        </ul>
+      </div>
+
       <div class="chunks-header">
         <h3>Chunk Inspector</h3>
         <span id="chunk-stats" class="badge">No document uploaded</span>
       </div>
       <div id="chunk-list" class="chunk-list">
-        <p class="placeholder">Upload a file to inspect chunks here. If you already indexed a file earlier, you can chat immediately on the right.</p>
+        <p class="placeholder">Upload a file to inspect its chunks here.</p>
       </div>
     </section>
 
     <!-- RIGHT PANEL: Chat Interface -->
     <section class="panel right-panel">
       <div class="chat-header">
-        <h2>2. Chat with Document</h2>
+        <h2>2. Chat with Documents</h2>
 
         <div class="search-controls">
+          <label>
+            Document
+            <select id="doc-filter">
+              <option value="all" selected>All Documents</option>
+            </select>
+          </label>
+
           <label>
             Mode
             <select id="search-mode">
@@ -74,7 +88,7 @@
 
       <div id="chat-messages" class="chat-messages">
         <div class="message bot">
-          <p>Ask a question about your indexed document. Switch between <strong>Hybrid</strong>, <strong>Semantic</strong>, and <strong>TF-IDF</strong> above to compare how retrieval changes the answer.</p>
+          <p>Ask a question across all your indexed documents, or filter to a single file using the <strong>Document</strong> dropdown above.</p>
         </div>
       </div>
 
@@ -82,7 +96,7 @@
         <input
           type="text"
           id="chat-input"
-          placeholder="Ask something about your document..."
+          placeholder="Ask something about your documents..."
           autocomplete="off"
           required
         />
