@@ -3,7 +3,12 @@ import os
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
 
+from backend.vector_store import VectorStore
+from backend.groq_client import GroqClient
 from backend.ingest import process_document
 
 app = FastAPI(title="Custom RAG Server")
@@ -11,6 +16,9 @@ app = FastAPI(title="Custom RAG Server")
 # Mount the frontend folder so the browser can load CSS and JS from /static/...
 os.makedirs("frontend", exist_ok=True)
 app.mount("/static", StaticFiles(directory="frontend"), name="static")
+
+store = VectorStore(index_dir="index")
+groq_client: GroqClient | None = None
 
 @app.get("/")
 def serve_home():
@@ -22,6 +30,17 @@ def serve_home():
             detail="frontend/index.html not found. Create it in the next step."
         )
     return FileResponse(index_path)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global groq_client
+    # 1. Reload saved index from disk if it exists
+    loaded = store.load()
+    print(f"VectorStore loaded from disk: {loaded} ({len(store.chunks)} chunks)")
+
+    # 2. Initialize Groq client once at startup
+    groq_client = GroqClient()
+    yield
 
 @app.post("/upload")
 async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(500),overlap: int = Form(80)):
@@ -63,3 +82,5 @@ async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(50
         "average_chunk_size": avg_size,
         "chunks": chunks,
     }
+    
+app = FastAPI(lifespan=lifespan)
