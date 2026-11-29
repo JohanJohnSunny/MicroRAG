@@ -4,6 +4,8 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from fastapi.concurrency import run_in_threadpool
+import time
 
 from backend.vector_store import VectorStore
 from backend.groq_client import GroqClient
@@ -16,11 +18,12 @@ groq_client: GroqClient | None = None
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global groq_client
-    # 1. Reload saved index from disk if it exists
     loaded = store.load()
     print(f"VectorStore loaded from disk: {loaded} ({len(store.chunks)} chunks)")
 
-    # 2. Initialize Groq client once at startup
+    store.semantic._load_model()  # Preload model at startup
+    print("Semantic model preloaded.")
+
     groq_client = GroqClient()
     yield
 
@@ -51,16 +54,28 @@ async def upload_document(
     overlap: int = Form(80),
 ):
     """
-    Receives an uploaded .pdf, .txt, or .md file, chunks it, builds the
-    TF-IDF + Semantic vector index, persists everything to index/, and returns stats.
+    Receives an uploaded .pdf, .txt, or .md file, validates parameters,
+    runs CPU-heavy parsing and vector indexing off the main event loop,
+    logs stage timings, and persists the index to disk.
     """
     if not file.filename:
         raise HTTPException(status_code=400, detail="Uploaded file must have a filename.")
 
-    file_bytes = await file.read()
+    if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid chunking parameters: overlap must be >= 0 and less than chunk_size.",
+        )
 
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    t0 = time.perf_counter()
     try:
-        chunks = process_document(
+        # Offload CPU-heavy parsing/chunking so FastAPI's async event loop doesn't freeze
+        chunks = await run_in_threadpool(
+            process_document,
             file_bytes=file_bytes,
             filename=file.filename,
             chunk_size=chunk_size,
@@ -68,9 +83,21 @@ async def upload_document(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to process document: {e}")
 
-    store.build_index(chunks)
-    store.save()
+    t1 = time.perf_counter()
+    print(f"[Upload] Parsed '{file.filename}' into {len(chunks)} chunks in {t1 - t0:.2f}s")
+
+    try:
+        # Offload embedding + disk save to a worker thread
+        await run_in_threadpool(store.build_index, chunks)
+        await run_in_threadpool(store.save)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to build/save index: {e}")
+
+    t2 = time.perf_counter()
+    print(f"[Upload] Built & saved vector index in {t2 - t1:.2f}s (total: {t2 - t0:.2f}s)")
 
     total_chunks = len(chunks)
     avg_size = (
@@ -83,6 +110,11 @@ async def upload_document(
         "filename": file.filename,
         "total_chunks": total_chunks,
         "average_chunk_size": avg_size,
+        "timing_seconds": {
+            "parse": round(t1 - t0, 2),
+            "index_and_save": round(t2 - t1, 2),
+            "total": round(t2 - t0, 2),
+        },
         "chunks": chunks,
     }
 

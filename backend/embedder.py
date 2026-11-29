@@ -138,12 +138,16 @@ class SemanticEmbedder:
         return self._model
 
     def embed_documents(self, texts: list[str]) -> np.ndarray:
-        """Encodes a list of chunk strings into an L2-normalized (N x 384) float32 matrix."""
         if not texts:
             raise ValueError("Cannot embed an empty list of texts.")
 
         model = self._load_model()
-        vectors = model.encode(texts, convert_to_numpy=True).astype(np.float32)
+        vectors = model.encode(
+            texts,
+            batch_size=64,
+            show_progress_bar=True,
+            convert_to_numpy=True,
+        ).astype(np.float32)
         return l2_normalize(vectors)
 
     def embed_query(self, query: str) -> np.ndarray:
