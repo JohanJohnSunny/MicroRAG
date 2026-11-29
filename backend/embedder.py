@@ -146,5 +146,3 @@ if __name__ == "__main__":
         best_idx = int(np.argmax(scores))
         print(f"\nTest Query: '{query_str}'")
         print(f"Top Match: {chunks[best_idx]['chunk_id']} (Score: {scores[best_idx]:.4f})")
-
-T
