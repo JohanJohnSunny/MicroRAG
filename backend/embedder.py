@@ -37,9 +37,34 @@ class TFIDFEmbedder:
     def __init__(self):
         self.vocab: dict[str, int] = {}
         self.idf: np.ndarray = np.array([], dtype=np.float32)
-        
+
     def _tokenize(self, text: str) -> list[str]:
         """Lowercases text, extracts alphanumeric tokens, and removes stopwords."""
         tokens = re.findall(r"[a-z0-9]+", text.lower())
         return [t for t in tokens if len(t) > 1 and t not in STOPWORDS]
 
+    def fit(self, texts: list[str]) -> "TFIDFEmbedder":
+        """
+        Builds the vocabulary and computes smooth IDF weights across all documents:
+        IDF(t) = ln((N + 1) / (df(t) + 1)) + 1
+        """
+        num_docs = len(texts)
+        if num_docs == 0:
+            raise ValueError("Cannot fit TFIDFEmbedder on an empty list of texts.")
+
+        doc_freq: Counter = Counter()
+        for text in texts:
+            unique_tokens = set(self._tokenize(text))
+            for token in unique_tokens:
+                doc_freq[token] += 1
+
+        # Sort vocabulary for deterministic column indices
+        sorted_terms = sorted(doc_freq.keys())
+        self.vocab = {term: idx for idx, term in enumerate(sorted_terms)}
+
+        idf_values = [
+            math.log((num_docs + 1) / (doc_freq[term] + 1)) + 1.0
+            for term in sorted_terms
+        ]
+        self.idf = np.array(idf_values, dtype=np.float32)
+        return self
