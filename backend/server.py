@@ -11,7 +11,7 @@ from backend.vector_store import VectorStore
 from backend.groq_client import GroqClient
 from backend.ingest import process_document
 
-app = FastAPI(title="Custom RAG Server")
+app = FastAPI(title="Custom RAG Server",lifespan = "lifespan")
 
 # Mount the frontend folder so the browser can load CSS and JS from /static/...
 os.makedirs("frontend", exist_ok=True)
@@ -117,5 +117,4 @@ def chat(req: ChatRequest):
         "mode": req.mode,
         "sources": retrieved_chunks,
     }
-    
-app = FastAPI(lifespan=lifespan)
+
