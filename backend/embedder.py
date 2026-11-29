@@ -68,6 +68,7 @@ class TFIDFEmbedder:
         ]
         self.idf = np.array(idf_values, dtype=np.float32)
         return self
+
     def _vectorize_single(self, text: str) -> np.ndarray:
         """Converts a single string into an unnormalized TF-IDF vector."""
         vec = np.zeros(len(self.vocab), dtype=np.float32)
@@ -85,3 +86,10 @@ class TFIDFEmbedder:
                 vec[idx] = tf * self.idf[idx]
 
         return vec
+    def embed_documents(self, texts: list[str]) -> np.ndarray:
+        """Fits on the corpus (if not already fitted) and returns an L2-normalized (N x V) matrix."""
+        if not self.vocab:
+            self.fit(texts)
+
+        matrix = np.vstack([self._vectorize_single(t) for t in texts])
+        return l2_normalize(matrix)
