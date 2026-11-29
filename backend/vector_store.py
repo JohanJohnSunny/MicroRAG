@@ -37,7 +37,7 @@ class VectorStore:
         # Generate dense 384-dim semantic vectors
         self.semantic_matrix = self.semantic.embed_documents(texts)
     
-        def save(self) -> None:
+    def save(self) -> None:
         """
         Saves chunks, TF-IDF vocabulary, and both NumPy vector matrices to disk
         so the server can reload them without re-embedding.
@@ -127,14 +127,14 @@ if __name__ == "__main__":
         with open(chunks_path, "r", encoding="utf-8") as f:
             sample_chunks = json.load(f)
 
-        store = VectorStore()
+        store = VectorStore(index_dir="index")
         store.build_index(sample_chunks)
-        store.save("index")
+        store.save()
         print(f"Indexed and saved {len(sample_chunks)} chunks to index/.\n")
 
         # Reload from disk to verify persistence works
-        reloaded = VectorStore()
-        reloaded.load("index")
+        reloaded = VectorStore(index_dir="index")
+        reloaded.load()
 
         test_query = "chunking overlap"
         for search_mode in ["tfidf", "semantic", "hybrid"]:
