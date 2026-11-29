@@ -2,9 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="theme-color" content="#ffffff" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MicroRAG — Multi-Document RAG Engine</title>
-  <meta name="description" content="Ask questions across your documents. Hybrid TF-IDF + semantic search in pure NumPy, answered by Groq with cited sources." />
+  <title>MicroRAG: multi-document RAG engine</title>
+  <meta name="description" content="A RAG engine written from scratch: TF-IDF and MiniLM hybrid search in plain NumPy, with cited answers from Groq." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
@@ -12,86 +16,98 @@
 
   <header class="nav">
     <div class="nav-inner">
-      <a class="brand" href="#top" aria-label="MicroRAG home">
-        <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
-          <path d="M5 19 13 6l8 13M5 19h16" stroke="url(#bg)" stroke-width="1.6" stroke-linejoin="round"/>
-          <circle cx="13" cy="6" r="3" fill="#38bdf8"/><circle cx="5" cy="19" r="3" fill="#818cf8"/><circle cx="21" cy="19" r="3" fill="#38bdf8"/>
-          <defs><linearGradient id="bg" x1="0" y1="0" x2="26" y2="26"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#818cf8"/></linearGradient></defs>
-        </svg>
-        <span>MicroRAG</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
+      <a class="brand" href="#top">MicroRAG</a>
+      <nav class="nav-links" aria-label="Sections">
         <a href="#architecture">Architecture</a>
         <a href="#workspace">Live Workspace</a>
       </nav>
-      <span class="live-badge" id="engine-status" role="status"><i></i><b id="engine-text">Engine Ready</b></span>
+      <span class="status" id="engine-status" role="status"><i></i><span id="engine-text">Engine ready</span></span>
     </div>
   </header>
 
   <main>
     <!-- HERO -->
-    <section class="hero" id="top">
+    <section class="hero-wrap" id="top">
       <canvas id="hero-canvas" aria-hidden="true"></canvas>
-      <div class="orb a"></div><div class="orb b"></div>
-      <div class="hero-content">
-        <p class="pill">Multi-document retrieval, built from scratch</p>
-        <h1>Ask your documents.<br /><span class="grad">Get answers with receipts.</span></h1>
+      <div class="hero">
+      <div class="hero-copy">
+        <h1>A RAG engine you can read from upload to answer.</h1>
         <p class="lead">
-          Upload PDFs, text and Markdown. MicroRAG blends TF-IDF and MiniLM semantic search in
-          pure NumPy, then hands the best passages to Groq's LPU for a fast answer that cites every chunk it used.
+          MicroRAG splits your documents into chunks, scores them with TF-IDF and MiniLM embeddings using
+          nothing but NumPy, then asks Groq to answer from the best matches and cite each one.
         </p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#workspace">Launch Workspace</a>
           <a class="btn btn-ghost" href="#architecture">How It Works</a>
         </div>
-        <ul class="facts">
-          <li><strong>0</strong> vector-database dependencies</li>
-          <li><strong>384-d</strong> all-MiniLM-L6-v2 embeddings</li>
-          <li><strong>α</strong> tunable hybrid scoring</li>
-        </ul>
+        <p class="stack">Python, FastAPI, NumPy, sentence-transformers, Groq</p>
+      </div>
+
+      <figure class="trace" aria-label="Example retrieval trace">
+        <figcaption>
+          <span>Example retrieval trace</span>
+          <span class="legend"><i class="sw sem"></i>semantic <i class="sw tf"></i>tf-idf</span>
+        </figcaption>
+        <div class="trace-body">
+          <p class="trace-q"><span>query</span>how is overlap handled?</p>
+          <p class="trace-cfg">mode=hybrid alpha=0.6 top_k=3</p>
+
+          <div class="hit">
+            <div class="hit-top"><code>guide.md::c3</code><b>0.634</b></div>
+            <p>Each window starts 80 characters before the previous one ended, so a sentence split across chunks appears in both.</p>
+            <div class="track"><i class="bar sem" style="--v:.71"></i></div>
+            <div class="track"><i class="bar tf" style="--v:.52"></i></div>
+          </div>
+          <div class="hit">
+            <div class="hit-top"><code>guide.md::c4</code><b>0.592</b></div>
+            <p>Chunk boundaries snap to the nearest sentence end within the last 20% of the window.</p>
+            <div class="track"><i class="bar sem" style="--v:.58"></i></div>
+            <div class="track"><i class="bar tf" style="--v:.61"></i></div>
+          </div>
+          <div class="hit">
+            <div class="hit-top"><code>notes.pdf::c9</code><b>0.366</b></div>
+            <p>Page numbers are kept on every chunk so answers can point back to the source page.</p>
+            <div class="track"><i class="bar sem" style="--v:.49"></i></div>
+            <div class="track"><i class="bar tf" style="--v:.18"></i></div>
+          </div>
+        </div>
+      </figure>
       </div>
     </section>
 
     <!-- ARCHITECTURE -->
     <section class="section" id="architecture">
-      <div class="section-head" data-reveal>
-        <h2 class="section-title">How MicroRAG works</h2>
-        <p class="section-sub">Four stages turn a file into a grounded, cited answer.</p>
-      </div>
-      <div class="steps">
-        <article class="step-card" data-reveal style="--i:0">
-          <span class="step-num">1</span>
+      <h2 class="section-title" data-reveal>How MicroRAG works</h2>
+      <p class="section-sub" data-reveal style="--i:1">Four stages from upload to cited answer.</p>
+
+      <ol class="pipeline">
+        <li data-reveal style="--i:0">
+          <span class="n">1</span>
           <h3>Smart Chunking</h3>
-          <p>Text is cleaned, then split with an overlapping sliding window that snaps to sentence ends, so ideas stay whole.</p>
-          <code>chunk_size · overlap</code>
-        </article>
-        <article class="step-card" data-reveal style="--i:1">
-          <span class="step-num">2</span>
+          <p>Text is cleaned, then split into overlapping windows that end on sentence boundaries, so a chunk rarely cuts an idea in half.</p>
+        </li>
+        <li data-reveal style="--i:1">
+          <span class="n">2</span>
           <h3>Dual Embeddings</h3>
-          <p>Every chunk gets a keyword vector (TF-IDF) and a meaning vector (MiniLM), both L2-normalised.</p>
-          <code>TF-IDF + 384-d</code>
-        </article>
-        <article class="step-card" data-reveal style="--i:2">
-          <span class="step-num">3</span>
+          <p>Every chunk gets a TF-IDF vector for exact terms and a 384-dimension MiniLM vector for meaning.</p>
+        </li>
+        <li data-reveal style="--i:2">
+          <span class="n">3</span>
           <h3>NumPy Hybrid Scoring</h3>
-          <p>One matrix product per signal, blended by alpha, ranks the top-K chunks across all documents or just one.</p>
-          <code>α·semantic + (1−α)·tfidf</code>
-        </article>
-        <article class="step-card" data-reveal style="--i:3">
-          <span class="step-num">4</span>
+          <p>The query is multiplied against both matrices and the scores are blended with alpha. There is no vector database.</p>
+        </li>
+        <li data-reveal style="--i:3">
+          <span class="n">4</span>
           <h3>Cited Groq Answers</h3>
-          <p>The top chunks go to Groq with strict instructions to answer only from context and cite chunk IDs.</p>
-          <code>[chunk_id] citations</code>
-        </article>
-      </div>
+          <p>The top chunks go to Groq with instructions to answer only from them and to cite chunk IDs.</p>
+        </li>
+      </ol>
     </section>
 
     <!-- WORKSPACE -->
     <section class="section" id="workspace">
-      <div class="section-head" data-reveal>
-        <h2 class="section-title">Try it on your own files</h2>
-        <p class="section-sub">Index a document, inspect its chunks, then ask questions and check the sources.</p>
-      </div>
+      <h2 class="section-title" data-reveal>Live Workspace</h2>
+      <p class="section-sub" data-reveal style="--i:1">Upload a file, check how it was chunked, then ask it questions.</p>
 
       <div class="layout" data-reveal>
         <!-- LEFT PANEL -->
@@ -168,7 +184,7 @@
     </section>
   </main>
 
-  <footer class="footer">MicroRAG · FastAPI, NumPy, sentence-transformers and Groq</footer>
+  <footer class="footer">MicroRAG. Retrieval in NumPy, answers from Groq.</footer>
 
   <script src="/static/app.js"></script>
 </body>

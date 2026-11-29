@@ -228,122 +228,193 @@ function escapeHtml(str) {
 
 // Initial load on page open
 loadDocuments();
- 
+
 /* ==========================================================
-   Landing-page UI: progress bar, reveals, tilt, canvas, status
+   Page chrome: progress line, active nav link, trace reveal, status
    ========================================================== */
 (() => {
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
- 
-  // Scroll progress bar
+  // Scroll progress
   const bar = document.getElementById("scroll-progress");
-  let ticking = false;
-  const updateProgress = () => {
+  let queued = false;
+  const paint = () => {
     const el = document.documentElement;
     const max = el.scrollHeight - el.clientHeight;
     bar.style.transform = `scaleX(${max > 0 ? el.scrollTop / max : 0})`;
-    ticking = false;
+    queued = false;
   };
   addEventListener("scroll", () => {
-    if (!ticking) { ticking = true; requestAnimationFrame(updateProgress); }
+    if (!queued) { queued = true; requestAnimationFrame(paint); }
   }, { passive: true });
-  updateProgress();
- 
-  // Staggered reveal on scroll
-  const io = new IntersectionObserver((entries) => {
+  paint();
+
+  // Highlight the nav link for the section in view
+  const links = new Map(
+    [...document.querySelectorAll(".nav-links a")].map((a) => [a.getAttribute("href").slice(1), a])
+  );
+  const spy = new IntersectionObserver((entries) => {
     entries.forEach((en) => {
-      if (en.isIntersecting) { en.target.classList.add("in-view"); io.unobserve(en.target); }
-    });
-  }, { threshold: 0.15, rootMargin: "0px 0px -6% 0px" });
-  document.querySelectorAll("[data-reveal]").forEach((el) => io.observe(el));
- 
-  // Card tilt + cursor glow
-  if (!reduce) {
-    document.querySelectorAll(".step-card").forEach((card) => {
-      card.addEventListener("mousemove", (e) => {
-        const r = card.getBoundingClientRect();
-        const px = (e.clientX - r.left) / r.width;
-        const py = (e.clientY - r.top) / r.height;
-        card.style.setProperty("--mx", `${px * 100}%`);
-        card.style.setProperty("--my", `${py * 100}%`);
-        card.style.setProperty("--rx", `${((0.5 - py) * 10).toFixed(2)}deg`);
-        card.style.setProperty("--ry", `${((px - 0.5) * 12).toFixed(2)}deg`);
-      });
-      card.addEventListener("mouseleave", () => {
-        card.style.setProperty("--rx", "0deg");
-        card.style.setProperty("--ry", "0deg");
-      });
-    });
-  }
- 
-  // Hero vector-node canvas
-  const canvas = document.getElementById("hero-canvas");
-  if (canvas) {
-    const ctx = canvas.getContext("2d");
-    let w = 0, h = 0, nodes = [], visible = true;
-    const LINK = 130;
- 
-    const resize = () => {
-      const r = canvas.getBoundingClientRect();
-      const d = devicePixelRatio || 1;
-      canvas.width = r.width * d; canvas.height = r.height * d;
-      ctx.setTransform(d, 0, 0, d, 0, 0);
-      w = r.width; h = r.height;
-      const count = Math.min(80, Math.floor((w * h) / 15000));
-      nodes = Array.from({ length: count }, () => ({
-        x: Math.random() * w, y: Math.random() * h,
-        vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35,
-        r: Math.random() * 1.6 + 0.8,
-      }));
-    };
- 
-    const frame = () => {
-      ctx.clearRect(0, 0, w, h);
-      for (const n of nodes) {
-        n.x += n.vx; n.y += n.vy;
-        if (n.x < 0 || n.x > w) n.vx *= -1;
-        if (n.y < 0 || n.y > h) n.vy *= -1;
+      if (en.isIntersecting) {
+        links.forEach((a) => a.classList.remove("active"));
+        links.get(en.target.id)?.classList.add("active");
       }
-      for (let i = 0; i < nodes.length; i++) {
-        for (let j = i + 1; j < nodes.length; j++) {
-          const dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < LINK) {
-            ctx.strokeStyle = `rgba(129,140,248,${(1 - dist / LINK) * 0.35})`;
-            ctx.beginPath(); ctx.moveTo(nodes[i].x, nodes[i].y);
-            ctx.lineTo(nodes[j].x, nodes[j].y); ctx.stroke();
-          }
-        }
-      }
-      ctx.fillStyle = "rgba(56,189,248,.8)";
-      for (const n of nodes) { ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 6.283); ctx.fill(); }
-      if (visible && !reduce) requestAnimationFrame(frame);
-    };
- 
-    resize(); frame();
-    addEventListener("resize", () => { resize(); if (reduce) frame(); });
-    new IntersectionObserver(([en]) => {
-      const was = visible; visible = en.isIntersecting;
-      if (visible && !was && !reduce) frame();
-    }).observe(canvas);
+    });
+  }, { rootMargin: "-45% 0px -50% 0px" });
+  links.forEach((_, id) => { const s = document.getElementById(id); if (s) spy.observe(s); });
+
+  // Fill the example score bars once, when the trace scrolls into view
+  const trace = document.querySelector(".trace");
+  if (trace) {
+    const once = new IntersectionObserver(([en]) => {
+      if (en.isIntersecting) { trace.classList.add("in-view"); once.disconnect(); }
+    }, { threshold: 0.4 });
+    once.observe(trace);
   }
- 
-  // Live "Engine Ready" badge, refreshed whenever the document list re-renders
-  const badge = document.getElementById("engine-status");
-  const badgeText = document.getElementById("engine-text");
-  const refreshStatus = async () => {
+
+  // Engine status, refreshed whenever the document list re-renders
+  const status = document.getElementById("engine-status");
+  const statusText = document.getElementById("engine-text");
+  const refresh = async () => {
     try {
       const res = await fetch("/documents");
       if (!res.ok) throw new Error();
       const data = await res.json();
-      badge.classList.remove("offline");
-      badgeText.textContent = `Engine Ready · ${data.total_chunks ?? 0} chunks`;
+      status.classList.remove("offline");
+      statusText.textContent = `Engine ready, ${data.total_chunks ?? 0} chunks indexed`;
     } catch {
-      badge.classList.add("offline");
-      badgeText.textContent = "Engine Offline";
+      status.classList.add("offline");
+      statusText.textContent = "Engine unreachable";
     }
   };
-  new MutationObserver(refreshStatus).observe(docList, { childList: true });
-  refreshStatus();
+  new MutationObserver(refresh).observe(docList, { childList: true });
+  refresh();
 })();
- 
+
+
+/* ==========================================================
+   Product-page layer: reveals, pipeline line, score count-up, query canvas
+   ========================================================== */
+(() => {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.documentElement.classList.add("js");
+
+  // Reveal on scroll
+  const rev = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      if (en.isIntersecting) { en.target.classList.add("in-view"); rev.unobserve(en.target); }
+    });
+  }, { threshold: 0.15, rootMargin: "0px 0px -5% 0px" });
+  document.querySelectorAll("[data-reveal]").forEach((el) => rev.observe(el));
+
+  // Solid nav after scrolling; pipeline line fills with scroll position
+  const nav = document.querySelector(".nav");
+  const pipe = document.querySelector(".pipeline");
+  const onScroll = () => {
+    nav.classList.toggle("scrolled", scrollY > 8);
+    if (pipe) {
+      const r = pipe.getBoundingClientRect();
+      const p = (innerHeight * 0.6 - r.top) / r.height;
+      pipe.style.setProperty("--p", Math.min(1, Math.max(0, p)).toFixed(3));
+    }
+  };
+  addEventListener("scroll", () => requestAnimationFrame(onScroll), { passive: true });
+  onScroll();
+
+  // Hybrid scores count up as the example trace comes into view
+  const trace = document.querySelector(".trace");
+  if (trace && !reduce) {
+    const nums = [...trace.querySelectorAll(".hit-top b")].map((b) => ({ b, v: parseFloat(b.textContent) }));
+    nums.forEach((n) => { n.b.textContent = "0.000"; });
+    const io = new IntersectionObserver(([en]) => {
+      if (!en.isIntersecting) return;
+      io.disconnect();
+      const t0 = performance.now() + 350;
+      const tick = (t) => {
+        const k = Math.min(1, Math.max(0, (t - t0) / 1100));
+        const e = 1 - Math.pow(1 - k, 3);
+        nums.forEach((n) => { n.b.textContent = (n.v * e).toFixed(3); });
+        if (k < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, { threshold: 0.4 });
+    io.observe(trace);
+  }
+
+  // Embedding-space canvas: the pointer is the query, its top-K neighbours light up
+  const wrap = document.getElementById("top");
+  const cv = document.getElementById("hero-canvas");
+  if (!wrap || !cv) return;
+  const ctx = cv.getContext("2d");
+  const K = 4, RADIUS = 230, LINK = 70;
+  let W = 0, H = 0, pts = [], raf = 0;
+  const mouse = { x: null, y: null };
+
+  const build = () => {
+    const r = cv.getBoundingClientRect();
+    const d = Math.min(devicePixelRatio || 1, 2);
+    cv.width = r.width * d; cv.height = r.height * d;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    W = r.width; H = r.height;
+    const centers = Array.from({ length: 5 }, () => ({ x: Math.random() * W, y: Math.random() * H * 0.9, s: 60 + Math.random() * 60 }));
+    const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+    pts = Array.from({ length: Math.min(150, Math.floor((W * H) / 9000)) }, (_, i) => {
+      const c = centers[i % centers.length];
+      const bx = c.x + g() * c.s * 1.6, by = c.y + g() * c.s * 1.2;
+      return { bx, by, x: bx, y: by, d: 0, ph: Math.random() * 6.28, sp: 0.3 + Math.random() * 0.4, a: 6 + Math.random() * 10, r: 1 + Math.random() * 1.2 };
+    });
+  };
+
+  const draw = (ms) => {
+    const t = ms / 1000;
+    ctx.clearRect(0, 0, W, H);
+    const live = mouse.x !== null;
+    const qx = live ? mouse.x : W * (0.5 + 0.38 * Math.sin(t * 0.23));
+    const qy = live ? mouse.y : H * (0.45 + 0.3 * Math.sin(t * 0.31 + 1));
+
+    for (const p of pts) {
+      p.x = p.bx + Math.cos(t * p.sp + p.ph) * p.a;
+      p.y = p.by + Math.sin(t * p.sp * 0.8 + p.ph) * p.a;
+      p.d = Math.hypot(p.x - qx, p.y - qy);
+    }
+    ctx.lineWidth = 1;
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const dd = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+        if (dd < LINK) {
+          ctx.strokeStyle = `rgba(10,10,10,${(1 - dd / LINK) * 0.14})`;
+          ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[j].x, pts[j].y); ctx.stroke();
+        }
+      }
+    }
+    const near = pts.filter((p) => p.d < RADIUS).sort((a, b) => a.d - b.d).slice(0, K);
+    const hit = new Set(near);
+    for (const p of pts) {
+      const on = hit.has(p);
+      ctx.fillStyle = on ? "rgba(255,106,26,.95)" : "rgba(10,10,10,0.5)";
+      ctx.beginPath(); ctx.arc(p.x, p.y, on ? p.r + 1.6 : p.r, 0, 6.283); ctx.fill();
+    }
+    ctx.font = "11px 'IBM Plex Mono', monospace";
+    near.forEach((p, i) => {
+      ctx.strokeStyle = `rgba(255,106,26,${0.2 + (1 - p.d / RADIUS) * 0.6})`;
+      ctx.beginPath(); ctx.moveTo(qx, qy); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ctx.fillStyle = "rgba(194,65,12,.95)";
+      ctx.fillText(String(i + 1), p.x + 8, p.y - 6);
+    });
+    ctx.strokeStyle = "rgba(255,106,26,.75)";
+    ctx.beginPath(); ctx.arc(qx, qy, 5, 0, 6.283); ctx.stroke();
+    ctx.fillStyle = "rgba(194,65,12,.9)";
+    ctx.fillText("query", qx + 11, qy - 9);
+  };
+
+  const loop = (ms) => { draw(ms); raf = requestAnimationFrame(loop); };
+  const start = () => { if (!raf && !reduce) raf = requestAnimationFrame(loop); };
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; };
+
+  build(); draw(0);
+  addEventListener("resize", () => { build(); if (reduce) draw(0); });
+  wrap.addEventListener("mousemove", (e) => {
+    const r = cv.getBoundingClientRect();
+    mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
+  });
+  wrap.addEventListener("mouseleave", () => { mouse.x = null; mouse.y = null; });
+  new IntersectionObserver(([en]) => (en.isIntersecting ? start() : stop())).observe(wrap);
+})();
