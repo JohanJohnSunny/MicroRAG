@@ -152,7 +152,7 @@ class SemanticEmbedder:
         vec = model.encode(query, convert_to_numpy=True).astype(np.float32)
         return l2_normalize(vec)
 
-        
+
 if __name__ == "__main__":
     chunks_path = os.path.join("index", "chunks.json")
     if not os.path.exists(chunks_path):
@@ -162,19 +162,23 @@ if __name__ == "__main__":
             chunks = json.load(f)
 
         texts = [c["text"] for c in chunks]
+
+        # 1. Test TF-IDF
         tfidf = TFIDFEmbedder()
-        doc_matrix = tfidf.embed_documents(texts)
+        tfidf_matrix = tfidf.embed_documents(texts)
+        print(f"TF-IDF Matrix Shape:   {tfidf_matrix.shape}")
 
-        print(f"TF-IDF Matrix Shape: {doc_matrix.shape} (chunks x vocab_size)")
-        print(f"Sample vector L2 norm: {np.linalg.norm(doc_matrix[0]):.4f}")
+        # 2. Test Semantic
+        semantic = SemanticEmbedder()
+        sem_matrix = semantic.embed_documents(texts)
+        print(f"Semantic Matrix Shape: {sem_matrix.shape}")
+        print(f"Semantic L2 norm:      {np.linalg.norm(sem_matrix[0]):.4f}")
 
-        # Quick sanity check: pick a word from the first chunk as a test query
-        test_query = texts[0].split()[:5]
-        query_str = " ".join(test_query)
-        query_vec = tfidf.embed_query(query_str)
+        # 3. Compare both on the same query
+        query_str = " ".join(texts[0].split()[:5])
+        tfidf_scores = tfidf_matrix @ tfidf.embed_query(query_str)
+        sem_scores = sem_matrix @ semantic.embed_query(query_str)
 
-        # Because vectors are L2-normalized, dot product == cosine similarity
-        scores = doc_matrix @ query_vec
-        best_idx = int(np.argmax(scores))
         print(f"\nTest Query: '{query_str}'")
-        print(f"Top Match: {chunks[best_idx]['chunk_id']} (Score: {scores[best_idx]:.4f})")
+        print(f"TF-IDF Top Match:   {chunks[int(np.argmax(tfidf_scores))]['chunk_id']} (Score: {tfidf_scores.max():.4f})")
+        print(f"Semantic Top Match: {chunks[int(np.argmax(sem_scores))]['chunk_id']} (Score: {sem_scores.max():.4f})")
