@@ -1,145 +1,116 @@
 import json
-import os
+from collections import Counter
+from pathlib import Path
 import numpy as np
 
 from backend.embedder import TFIDFEmbedder, SemanticEmbedder
 
+
 class VectorStore:
     """
-    A custom, pure-NumPy vector store that holds both TF-IDF and Semantic
-    embeddings, persists them to disk, and supports keyword, semantic,
-    and hybrid search.
+    Pure-NumPy multi-document vector store.
+    Supports incremental semantic indexing (np.vstack), boolean-mask deletion,
+    corpus-wide TF-IDF refitting, and optional per-document search filtering.
     """
 
     def __init__(self, index_dir: str = "index"):
-        self.index_dir = index_dir
+        self.index_dir = Path(index_dir)
         self.chunks: list[dict] = []
         self.tfidf = TFIDFEmbedder()
         self.semantic = SemanticEmbedder()
         self.tfidf_matrix: np.ndarray | None = None
         self.semantic_matrix: np.ndarray | None = None
-    
-    def build_index(self, chunks: list[dict]) -> None:
-        """
-        Takes the chunk dictionaries from ingest.py and generates both
-        TF-IDF and semantic vector matrices in memory.
-        """
-        if not chunks:
-            raise ValueError("Cannot build an index from an empty list of chunks.")
 
-        self.chunks = chunks
-        texts = [c["text"] for c in chunks]
+    @property
+    def _paths(self) -> dict[str, Path]:
+        return {
+            "chunks": self.index_dir / "chunks.json",
+            "vocab": self.index_dir / "tfidf_vocab.json",
+            "tfidf": self.index_dir / "tfidf_vectors.npy",
+            "semantic": self.index_dir / "semantic_vectors.npy",
+        }
 
-        # Reset and fit TF-IDF fresh on the new document's chunks
+    def _refit_tfidf(self) -> None:
+        """Recomputes TF-IDF vocabulary and matrix across all currently stored chunks."""
         self.tfidf = TFIDFEmbedder()
+        if not self.chunks:
+            self.tfidf_matrix = None
+            return
+
+        texts = [c["text"] for c in self.chunks]
         self.tfidf_matrix = self.tfidf.embed_documents(texts)
 
-        # Generate dense 384-dim semantic vectors
-        self.semantic_matrix = self.semantic.embed_documents(texts)
-    
-    def save(self) -> None:
+    def add_document(self, chunks: list[dict], filename: str) -> None:
         """
-        Saves chunks, TF-IDF vocabulary, and both NumPy vector matrices to disk
-        so the server can reload them without re-embedding.
+        Adds a document's chunks to the index.
+        If `filename` already exists, replaces its old chunks without refitting TF-IDF twice.
         """
-        if self.tfidf_matrix is None or self.semantic_matrix is None:
-            raise RuntimeError("No index built yet. Call build_index() before save().")
+        if not chunks:
+            raise ValueError("Cannot add an empty list of chunks.")
 
-        os.makedirs(self.index_dir, exist_ok=True)
+        # Drop old rows for this filename if re-uploading, deferring TF-IDF refit until the end
+        if any(c.get("filename") == filename for c in self.chunks):
+            self.delete_document(filename, _refit=False)
 
-        # 1. Save chunk text & metadata
-        with open(os.path.join(self.index_dir, "chunks.json"), "w", encoding="utf-8") as f:
-            json.dump(self.chunks, f, indent=2, ensure_ascii=False)
+        # Tag chunks with filename and collision-free chunk_id
+        prefix = f"{filename}::"
+        tagged_chunks = []
+        for c in chunks:
+            chunk_copy = dict(c)
+            chunk_copy["filename"] = filename
+            if not str(chunk_copy["chunk_id"]).startswith(prefix):
+                chunk_copy["chunk_id"] = f"{prefix}{chunk_copy['chunk_id']}"
+            tagged_chunks.append(chunk_copy)
 
-        # 2. Save TF-IDF vocabulary and IDF weights
-        self.tfidf.save(os.path.join(self.index_dir, "tfidf_vocab.json"))
+        # Embed only the new chunks semantically and stack onto the existing matrix
+        new_sem_matrix = self.semantic.embed_documents([c["text"] for c in tagged_chunks])
+        if self.semantic_matrix is None or not self.chunks:
+            self.semantic_matrix = new_sem_matrix
+        else:
+            self.semantic_matrix = np.vstack((self.semantic_matrix, new_sem_matrix))
 
-        # 3. Save vector matrices as fast binary .npy files
-        np.save(os.path.join(self.index_dir, "tfidf_vectors.npy"), self.tfidf_matrix)
-        np.save(os.path.join(self.index_dir, "semantic_vectors.npy"), self.semantic_matrix)
+        self.chunks.extend(tagged_chunks)
+        self._refit_tfidf()
 
-    def load(self) -> bool:
+    def delete_document(self, filename: str, _refit: bool = True) -> bool:
         """
-        Reloads a previously saved index from disk.
-        Returns True if loaded successfully, or False if no saved index exists yet.
+        Removes all chunks and vectors belonging to `filename`.
+        Returns True if removed, False if `filename` was not found.
         """
-        chunks_path = os.path.join(self.index_dir, "chunks.json")
-        vocab_path = os.path.join(self.index_dir, "tfidf_vocab.json")
-        tfidf_path = os.path.join(self.index_dir, "tfidf_vectors.npy")
-        sem_path = os.path.join(self.index_dir, "semantic_vectors.npy")
-
-        if not all(os.path.exists(p) for p in [chunks_path, vocab_path, tfidf_path, sem_path]):
+        if not self.chunks:
             return False
 
-        with open(chunks_path, "r", encoding="utf-8") as f:
-            self.chunks = json.load(f)
+        keep_mask = np.array([c.get("filename") != filename for c in self.chunks], dtype=bool)
+        if keep_mask.all():
+            return False
 
-        self.tfidf = TFIDFEmbedder().load(vocab_path)
-        self.tfidf_matrix = np.load(tfidf_path)
-        self.semantic_matrix = np.load(sem_path)
+        self.chunks = [c for c, keep in zip(self.chunks, keep_mask) if keep]
+
+        if not self.chunks:
+            self.semantic_matrix = None
+            self.tfidf_matrix = None
+            self.tfidf = TFIDFEmbedder()
+        else:
+            self.semantic_matrix = self.semantic_matrix[keep_mask]
+            if _refit:
+                self._refit_tfidf()
+
         return True
 
-    def search(self,query: str,top_k: int = 3,mode: str = "hybrid",alpha: float = 0.6,) -> list[dict]:
-        """
-        Searches the index and returns the top_k most relevant chunks.
-        mode: "tfidf" | "semantic" | "hybrid"
-        alpha: weight for semantic score in hybrid mode (0.0 to 1.0)
-        """
+    def list_documents(self) -> list[dict]:
+        """Returns indexed filenames and their chunk counts."""
+        counts = Counter(c.get("filename", "unknown") for c in self.chunks)
+        return [{"filename": fname, "chunk_count": count} for fname, count in counts.items()]
+
+    def save(self) -> None:
+        """Persists the index to disk, or removes old index files if the store is empty."""
+        self.index_dir.mkdir(parents=True, exist_ok=True)
+        paths = self._paths
+
         if not self.chunks or self.tfidf_matrix is None or self.semantic_matrix is None:
-            raise RuntimeError("Index is empty. Upload a document or load an existing index first.")
+            for path in paths.values():
+                path.unlink(missing_ok=True)
+            return
 
-        if mode not in {"tfidf", "semantic", "hybrid"}:
-            raise ValueError("mode must be 'tfidf', 'semantic', or 'hybrid'.")
-
-        # Compute similarity scores using matrix-vector dot product (@)
-        if mode == "tfidf":
-            q_vec = self.tfidf.embed_query(query)
-            scores = self.tfidf_matrix @ q_vec
-
-        elif mode == "semantic":
-            q_vec = self.semantic.embed_query(query)
-            scores = self.semantic_matrix @ q_vec
-
-        else:  # hybrid
-            tfidf_scores = self.tfidf_matrix @ self.tfidf.embed_query(query)
-            sem_scores = self.semantic_matrix @ self.semantic.embed_query(query)
-            scores = (alpha * sem_scores) + ((1.0 - alpha) * tfidf_scores)
-
-        # Clamp top_k so it never exceeds the total number of chunks
-        k = min(top_k, len(self.chunks))
-
-        # argsort() sorts ascending; [::-1] reverses to descending; [:k] takes top k
-        top_indices = np.argsort(scores)[::-1][:k]
-
-        results = []
-        for idx in top_indices:
-            chunk = dict(self.chunks[int(idx)])  # Copy so we don't mutate self.chunks
-            chunk["score"] = round(float(scores[int(idx)]), 4)
-            results.append(chunk)
-
-        return results
-    
-if __name__ == "__main__":
-    chunks_path = os.path.join("index", "chunks.json")
-    if not os.path.exists(chunks_path):
-        print("Upload a document via the webpage first to generate index/chunks.json.")
-    else:
-        with open(chunks_path, "r", encoding="utf-8") as f:
-            sample_chunks = json.load(f)
-
-        store = VectorStore(index_dir="index")
-        store.build_index(sample_chunks)
-        store.save()
-        print(f"Indexed and saved {len(sample_chunks)} chunks to index/.\n")
-
-        # Reload from disk to verify persistence works
-        reloaded = VectorStore(index_dir="index")
-        reloaded.load()
-
-        test_query = "chunking overlap"
-        for search_mode in ["tfidf", "semantic", "hybrid"]:
-            hits = reloaded.search(test_query, top_k=2, mode=search_mode)
-            print(f"--- Mode: {search_mode.upper()} ---")
-            for h in hits:
-                print(f"  {h['chunk_id']} (score: {h['score']}) -> {h['text'][:80]}...")
-            print()
+        with paths["chunks"].open("w", encoding="utf-8") as f:
+            json.dump(self.
