@@ -87,13 +87,21 @@ class TFIDFEmbedder:
 
         return vec
 
-    def embed_query(self, texts: list[str]) -> np.ndarray:
+def embed_documents(self, texts: list[str]) -> np.ndarray:
         """Fits on the corpus (if not already fitted) and returns an L2-normalized (N x V) matrix."""
         if not self.vocab:
             self.fit(texts)
 
         matrix = np.vstack([self._vectorize_single(t) for t in texts])
         return l2_normalize(matrix)
+
+    def embed_query(self, query: str) -> np.ndarray:
+        """Transforms a single query string into an L2-normalized 1D vector of shape (V,)."""
+        if not self.vocab:
+            raise RuntimeError("TFIDFEmbedder must be fitted or loaded before embedding a query.")
+
+        vec = self._vectorize_single(query)
+        return l2_normalize(vec)
 
     def save(self, path: str) -> None:
         """Persists vocabulary and IDF weights to a JSON file."""
