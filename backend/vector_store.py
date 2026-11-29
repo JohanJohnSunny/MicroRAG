@@ -57,3 +57,24 @@ class VectorStore:
         # 3. Save vector matrices as fast binary .npy files
         np.save(os.path.join(self.index_dir, "tfidf_vectors.npy"), self.tfidf_matrix)
         np.save(os.path.join(self.index_dir, "semantic_vectors.npy"), self.semantic_matrix)
+
+    def load(self) -> bool:
+        """
+        Reloads a previously saved index from disk.
+        Returns True if loaded successfully, or False if no saved index exists yet.
+        """
+        chunks_path = os.path.join(self.index_dir, "chunks.json")
+        vocab_path = os.path.join(self.index_dir, "tfidf_vocab.json")
+        tfidf_path = os.path.join(self.index_dir, "tfidf_vectors.npy")
+        sem_path = os.path.join(self.index_dir, "semantic_vectors.npy")
+
+        if not all(os.path.exists(p) for p in [chunks_path, vocab_path, tfidf_path, sem_path]):
+            return False
+
+        with open(chunks_path, "r", encoding="utf-8") as f:
+            self.chunks = json.load(f)
+
+        self.tfidf = TFIDFEmbedder().load(vocab_path)
+        self.tfidf_matrix = np.load(tfidf_path)
+        self.semantic_matrix = np.load(sem_path)
+        return True
