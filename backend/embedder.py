@@ -87,7 +87,7 @@ class TFIDFEmbedder:
 
         return vec
 
-    def embed_documents(self, texts: list[str]) -> np.ndarray:
+    def embed_query(self, texts: list[str]) -> np.ndarray:
         """Fits on the corpus (if not already fitted) and returns an L2-normalized (N x V) matrix."""
         if not self.vocab:
             self.fit(texts)
@@ -112,7 +112,7 @@ class TFIDFEmbedder:
         self.vocab = payload["vocab"]
         self.idf = np.array(payload["idf"], dtype=np.float32)
         return self
-        
+
 if __name__ == "__main__":
     chunks_path = os.path.join("index", "chunks.json")
     if not os.path.exists(chunks_path):
