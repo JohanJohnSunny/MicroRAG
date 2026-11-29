@@ -77,3 +77,20 @@ class GroqClient:
 
         data = response.json()
         return data["choices"][0]["message"]["content"].strip()
+
+if __name__ == "__main__":
+    from backend.vector_store import VectorStore
+
+    store = VectorStore(index_dir="index")
+    if not store.load():
+        print("No saved index found. Run 'python -m backend.vector_store' first.")
+    else:
+        test_query = "What is this document about?"
+        top_chunks = store.search(test_query, top_k=3, mode="hybrid")
+
+        client = GroqClient()
+        answer = client.generate_answer(test_query, top_chunks)
+
+        print(f"Question: {test_query}\n")
+        print(f"Groq Answer:\n{answer}\n")
+        print("Chunks used:", [c["chunk_id"] for c in top_chunks])
