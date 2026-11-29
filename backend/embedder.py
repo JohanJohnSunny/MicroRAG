@@ -93,3 +93,19 @@ class TFIDFEmbedder:
 
         matrix = np.vstack([self._vectorize_single(t) for t in texts])
         return l2_normalize(matrix)
+    def save(self, path: str) -> None:
+        """Persists vocabulary and IDF weights to a JSON file."""
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        payload = {
+            "vocab": self.vocab,
+            "idf": self.idf.tolist(),
+        }
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+    def load(self, path: str) -> "TFIDFEmbedder":
+        """Reloads vocabulary and IDF weights from a JSON file."""
+        with open(path, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        self.vocab = payload["vocab"]
+        self.idf = np.array(payload["idf"], dtype=np.float32)
+        return self
