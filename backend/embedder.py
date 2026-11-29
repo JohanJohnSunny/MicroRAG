@@ -121,6 +121,38 @@ class TFIDFEmbedder:
         self.idf = np.array(payload["idf"], dtype=np.float32)
         return self
 
+class SemanticEmbedder:
+    """
+    Local dense semantic embedder using sentence-transformers (all-MiniLM-L6-v2).
+    Produces L2-normalized 384-dimensional float32 vectors.
+    """
+
+    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2"):
+        self.model_name = model_name
+        self._model = None  # Lazy-loaded on first use
+
+    def _load_model(self):
+        if self._model is None:
+            from sentence_transformers import SentenceTransformer
+            self._model = SentenceTransformer(self.model_name)
+        return self._model
+
+    def embed_documents(self, texts: list[str]) -> np.ndarray:
+        """Encodes a list of chunk strings into an L2-normalized (N x 384) float32 matrix."""
+        if not texts:
+            raise ValueError("Cannot embed an empty list of texts.")
+
+        model = self._load_model()
+        vectors = model.encode(texts, convert_to_numpy=True).astype(np.float32)
+        return l2_normalize(vectors)
+
+    def embed_query(self, query: str) -> np.ndarray:
+        """Encodes a single query string into an L2-normalized 1D float32 vector of shape (384,)."""
+        model = self._load_model()
+        vec = model.encode(query, convert_to_numpy=True).astype(np.float32)
+        return l2_normalize(vec)
+
+        
 if __name__ == "__main__":
     chunks_path = os.path.join("index", "chunks.json")
     if not os.path.exists(chunks_path):
