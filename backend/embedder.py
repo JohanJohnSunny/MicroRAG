@@ -13,3 +13,17 @@ STOPWORDS = {
     "to", "was", "were", "will", "with", "this", "but", "they", "have",
     "had", "what", "when", "where", "who", "which", "why", "how", "or",
 }
+
+def l2_normalize(vectors: np.ndarray) -> np.ndarray:
+    """
+    Normalizes a 1D vector or 2D matrix (row-wise) to unit length (L2 norm = 1).
+    Safeguards against division by zero for all-zero vectors.
+    """
+    if vectors.ndim == 1:
+        norm = np.linalg.norm(vectors)
+        return vectors / norm if norm > 0 else vectors
+
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    # Replace 0 norms with 1 so zero-vectors stay zero instead of becoming NaN
+    norms = np.where(norms == 0, 1.0, norms)
+    return vectors / norms
