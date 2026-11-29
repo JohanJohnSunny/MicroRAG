@@ -27,3 +27,15 @@ def l2_normalize(vectors: np.ndarray) -> np.ndarray:
     # Replace 0 norms with 1 so zero-vectors stay zero instead of becoming NaN
     norms = np.where(norms == 0, 1.0, norms)
     return vectors / norms
+
+class TFIDFEmbedder:
+    """
+    Pure-Python + NumPy TF-IDF vectorizer built from scratch.
+    Produces L2-normalized dense float32 vectors for fast cosine similarity.
+    """
+
+    def __init__(self):
+        self.vocab: dict[str, int] = {}
+        self.idf: np.ndarray = np.array([], dtype=np.float32)
+
+        
