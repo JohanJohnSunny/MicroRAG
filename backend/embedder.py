@@ -86,6 +86,7 @@ class TFIDFEmbedder:
                 vec[idx] = tf * self.idf[idx]
 
         return vec
+
     def embed_documents(self, texts: list[str]) -> np.ndarray:
         """Fits on the corpus (if not already fitted) and returns an L2-normalized (N x V) matrix."""
         if not self.vocab:
@@ -93,6 +94,7 @@ class TFIDFEmbedder:
 
         matrix = np.vstack([self._vectorize_single(t) for t in texts])
         return l2_normalize(matrix)
+
     def save(self, path: str) -> None:
         """Persists vocabulary and IDF weights to a JSON file."""
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -102,6 +104,7 @@ class TFIDFEmbedder:
         }
         with open(path, "w", encoding="utf-8") as f:
             json.dump(payload, f)
+
     def load(self, path: str) -> "TFIDFEmbedder":
         """Reloads vocabulary and IDF weights from a JSON file."""
         with open(path, "r", encoding="utf-8") as f:
@@ -109,3 +112,31 @@ class TFIDFEmbedder:
         self.vocab = payload["vocab"]
         self.idf = np.array(payload["idf"], dtype=np.float32)
         return self
+        
+if __name__ == "__main__":
+    chunks_path = os.path.join("index", "chunks.json")
+    if not os.path.exists(chunks_path):
+        print("Upload a document via the webpage first to generate index/chunks.json.")
+    else:
+        with open(chunks_path, "r", encoding="utf-8") as f:
+            chunks = json.load(f)
+
+        texts = [c["text"] for c in chunks]
+        tfidf = TFIDFEmbedder()
+        doc_matrix = tfidf.embed_documents(texts)
+
+        print(f"TF-IDF Matrix Shape: {doc_matrix.shape} (chunks x vocab_size)")
+        print(f"Sample vector L2 norm: {np.linalg.norm(doc_matrix[0]):.4f}")
+
+        # Quick sanity check: pick a word from the first chunk as a test query
+        test_query = texts[0].split()[:5]
+        query_str = " ".join(test_query)
+        query_vec = tfidf.embed_query(query_str)
+
+        # Because vectors are L2-normalized, dot product == cosine similarity
+        scores = doc_matrix @ query_vec
+        best_idx = int(np.argmax(scores))
+        print(f"\nTest Query: '{query_str}'")
+        print(f"Top Match: {chunks[best_idx]['chunk_id']} (Score: {scores[best_idx]:.4f})")
+
+T
