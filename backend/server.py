@@ -75,12 +75,47 @@ async def upload_document(file: UploadFile = File(...),chunk_size: int = Form(50
         if total_chunks > 0
         else 0.0
     )
+    
+    store.build_index(chunks)
+    store.save()
 
     return {
         "filename": file.filename,
         "total_chunks": total_chunks,
         "average_chunk_size": avg_size,
         "chunks": chunks,
+    }
+
+class ChatRequest(BaseModel):
+    query: str
+    mode: str = "hybrid"   # "tfidf", "semantic", or "hybrid"
+    top_k: int = 3
+    alpha: float = 0.6
+
+
+@app.post("/chat")
+def chat(req: ChatRequest):
+    if not req.query.strip():
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+
+    if not store.chunks:
+        raise HTTPException(status_code=400, detail="No document indexed yet. Upload a file first.")
+
+    try:
+        retrieved_chunks = store.search(
+            query=req.query,
+            top_k=req.top_k,
+            mode=req.mode,
+            alpha=req.alpha,
+        )
+        answer = groq_client.generate_answer(req.query, retrieved_chunks)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return {
+        "answer": answer,
+        "mode": req.mode,
+        "sources": retrieved_chunks,
     }
     
 app = FastAPI(lifespan=lifespan)
