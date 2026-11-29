@@ -78,6 +78,7 @@ class VectorStore:
         self.tfidf_matrix = np.load(tfidf_path)
         self.semantic_matrix = np.load(sem_path)
         return True
+
     def search(self,query: str,top_k: int = 3,mode: str = "hybrid",alpha: float = 0.6,) -> list[dict]:
         """
         Searches the index and returns the top_k most relevant chunks.
@@ -117,3 +118,28 @@ class VectorStore:
             results.append(chunk)
 
         return results
+    
+if __name__ == "__main__":
+    chunks_path = os.path.join("index", "chunks.json")
+    if not os.path.exists(chunks_path):
+        print("Upload a document via the webpage first to generate index/chunks.json.")
+    else:
+        with open(chunks_path, "r", encoding="utf-8") as f:
+            sample_chunks = json.load(f)
+
+        store = VectorStore()
+        store.build_index(sample_chunks)
+        store.save("index")
+        print(f"Indexed and saved {len(sample_chunks)} chunks to index/.\n")
+
+        # Reload from disk to verify persistence works
+        reloaded = VectorStore()
+        reloaded.load("index")
+
+        test_query = "chunking overlap"
+        for search_mode in ["tfidf", "semantic", "hybrid"]:
+            hits = reloaded.search(test_query, top_k=2, mode=search_mode)
+            print(f"--- Mode: {search_mode.upper()} ---")
+            for h in hits:
+                print(f"  {h['chunk_id']} (score: {h['score']}) -> {h['text'][:80]}...")
+            print()
