@@ -68,3 +68,20 @@ class TFIDFEmbedder:
         ]
         self.idf = np.array(idf_values, dtype=np.float32)
         return self
+    def _vectorize_single(self, text: str) -> np.ndarray:
+        """Converts a single string into an unnormalized TF-IDF vector."""
+        vec = np.zeros(len(self.vocab), dtype=np.float32)
+        tokens = self._tokenize(text)
+        if not tokens:
+            return vec
+
+        term_counts = Counter(tokens)
+        total_terms = len(tokens)
+
+        for term, count in term_counts.items():
+            idx = self.vocab.get(term)
+            if idx is not None:
+                tf = count / total_terms
+                vec[idx] = tf * self.idf[idx]
+
+        return vec
