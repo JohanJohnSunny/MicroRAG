@@ -87,7 +87,7 @@ class TFIDFEmbedder:
 
         return vec
 
-def embed_documents(self, texts: list[str]) -> np.ndarray:
+    def embed_documents(self, texts: list[str]) -> np.ndarray:
         """Fits on the corpus (if not already fitted) and returns an L2-normalized (N x V) matrix."""
         if not self.vocab:
             self.fit(texts)
