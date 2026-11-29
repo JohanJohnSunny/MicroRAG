@@ -37,5 +37,9 @@ class TFIDFEmbedder:
     def __init__(self):
         self.vocab: dict[str, int] = {}
         self.idf: np.ndarray = np.array([], dtype=np.float32)
-
         
+    def _tokenize(self, text: str) -> list[str]:
+        """Lowercases text, extracts alphanumeric tokens, and removes stopwords."""
+        tokens = re.findall(r"[a-z0-9]+", text.lower())
+        return [t for t in tokens if len(t) > 1 and t not in STOPWORDS]
+
