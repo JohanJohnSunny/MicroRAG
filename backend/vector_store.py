@@ -37,3 +37,23 @@ class VectorStore:
         # Generate dense 384-dim semantic vectors
         self.semantic_matrix = self.semantic.embed_documents(texts)
     
+        def save(self) -> None:
+        """
+        Saves chunks, TF-IDF vocabulary, and both NumPy vector matrices to disk
+        so the server can reload them without re-embedding.
+        """
+        if self.tfidf_matrix is None or self.semantic_matrix is None:
+            raise RuntimeError("No index built yet. Call build_index() before save().")
+
+        os.makedirs(self.index_dir, exist_ok=True)
+
+        # 1. Save chunk text & metadata
+        with open(os.path.join(self.index_dir, "chunks.json"), "w", encoding="utf-8") as f:
+            json.dump(self.chunks, f, indent=2, ensure_ascii=False)
+
+        # 2. Save TF-IDF vocabulary and IDF weights
+        self.tfidf.save(os.path.join(self.index_dir, "tfidf_vocab.json"))
+
+        # 3. Save vector matrices as fast binary .npy files
+        np.save(os.path.join(self.index_dir, "tfidf_vectors.npy"), self.tfidf_matrix)
+        np.save(os.path.join(self.index_dir, "semantic_vectors.npy"), self.semantic_matrix)
