@@ -153,7 +153,7 @@ def process_document(file_bytes: bytes,filename: str,chunk_size: int = 500,overl
 
 if __name__ == "__main__":
     # Quick terminal test: put any .txt, .md, or .pdf file in data/ and update the filename below
-    sample_filename = "D:/Users/johan/Documents/Code/projects/MicroRAG/data/sample.pdf"
+    sample_filename = "sample.pdf"
     sample_path = os.path.join("data", sample_filename)
 
     if not os.path.exists(sample_path):

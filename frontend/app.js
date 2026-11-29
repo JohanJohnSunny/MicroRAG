@@ -228,3 +228,122 @@ function escapeHtml(str) {
 
 // Initial load on page open
 loadDocuments();
+ 
+/* ==========================================================
+   Landing-page UI: progress bar, reveals, tilt, canvas, status
+   ========================================================== */
+(() => {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+ 
+  // Scroll progress bar
+  const bar = document.getElementById("scroll-progress");
+  let ticking = false;
+  const updateProgress = () => {
+    const el = document.documentElement;
+    const max = el.scrollHeight - el.clientHeight;
+    bar.style.transform = `scaleX(${max > 0 ? el.scrollTop / max : 0})`;
+    ticking = false;
+  };
+  addEventListener("scroll", () => {
+    if (!ticking) { ticking = true; requestAnimationFrame(updateProgress); }
+  }, { passive: true });
+  updateProgress();
+ 
+  // Staggered reveal on scroll
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((en) => {
+      if (en.isIntersecting) { en.target.classList.add("in-view"); io.unobserve(en.target); }
+    });
+  }, { threshold: 0.15, rootMargin: "0px 0px -6% 0px" });
+  document.querySelectorAll("[data-reveal]").forEach((el) => io.observe(el));
+ 
+  // Card tilt + cursor glow
+  if (!reduce) {
+    document.querySelectorAll(".step-card").forEach((card) => {
+      card.addEventListener("mousemove", (e) => {
+        const r = card.getBoundingClientRect();
+        const px = (e.clientX - r.left) / r.width;
+        const py = (e.clientY - r.top) / r.height;
+        card.style.setProperty("--mx", `${px * 100}%`);
+        card.style.setProperty("--my", `${py * 100}%`);
+        card.style.setProperty("--rx", `${((0.5 - py) * 10).toFixed(2)}deg`);
+        card.style.setProperty("--ry", `${((px - 0.5) * 12).toFixed(2)}deg`);
+      });
+      card.addEventListener("mouseleave", () => {
+        card.style.setProperty("--rx", "0deg");
+        card.style.setProperty("--ry", "0deg");
+      });
+    });
+  }
+ 
+  // Hero vector-node canvas
+  const canvas = document.getElementById("hero-canvas");
+  if (canvas) {
+    const ctx = canvas.getContext("2d");
+    let w = 0, h = 0, nodes = [], visible = true;
+    const LINK = 130;
+ 
+    const resize = () => {
+      const r = canvas.getBoundingClientRect();
+      const d = devicePixelRatio || 1;
+      canvas.width = r.width * d; canvas.height = r.height * d;
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      w = r.width; h = r.height;
+      const count = Math.min(80, Math.floor((w * h) / 15000));
+      nodes = Array.from({ length: count }, () => ({
+        x: Math.random() * w, y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35,
+        r: Math.random() * 1.6 + 0.8,
+      }));
+    };
+ 
+    const frame = () => {
+      ctx.clearRect(0, 0, w, h);
+      for (const n of nodes) {
+        n.x += n.vx; n.y += n.vy;
+        if (n.x < 0 || n.x > w) n.vx *= -1;
+        if (n.y < 0 || n.y > h) n.vy *= -1;
+      }
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const dx = nodes[i].x - nodes[j].x, dy = nodes[i].y - nodes[j].y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < LINK) {
+            ctx.strokeStyle = `rgba(129,140,248,${(1 - dist / LINK) * 0.35})`;
+            ctx.beginPath(); ctx.moveTo(nodes[i].x, nodes[i].y);
+            ctx.lineTo(nodes[j].x, nodes[j].y); ctx.stroke();
+          }
+        }
+      }
+      ctx.fillStyle = "rgba(56,189,248,.8)";
+      for (const n of nodes) { ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 6.283); ctx.fill(); }
+      if (visible && !reduce) requestAnimationFrame(frame);
+    };
+ 
+    resize(); frame();
+    addEventListener("resize", () => { resize(); if (reduce) frame(); });
+    new IntersectionObserver(([en]) => {
+      const was = visible; visible = en.isIntersecting;
+      if (visible && !was && !reduce) frame();
+    }).observe(canvas);
+  }
+ 
+  // Live "Engine Ready" badge, refreshed whenever the document list re-renders
+  const badge = document.getElementById("engine-status");
+  const badgeText = document.getElementById("engine-text");
+  const refreshStatus = async () => {
+    try {
+      const res = await fetch("/documents");
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      badge.classList.remove("offline");
+      badgeText.textContent = `Engine Ready · ${data.total_chunks ?? 0} chunks`;
+    } catch {
+      badge.classList.add("offline");
+      badgeText.textContent = "Engine Offline";
+    }
+  };
+  new MutationObserver(refreshStatus).observe(docList, { childList: true });
+  refreshStatus();
+})();
+ 
